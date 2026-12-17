@@ -23,7 +23,15 @@ for path in Path(sys.argv[1]).glob('*.zip'):
         p=raw+u32(leaf)-rva
         return b[p:p+u32(leaf+4)]
     assert data(3)==icon and data(14)[2:6]==b'\1\0\1\0'
-    assert b[-8:]==b'SITEURL1'
+    assert b[-8:] in (b'SITEURL1',b'SITEOFF1')
     n=u32(len(b)-12); url=b[-12-n:-12].decode()
-    assert url in ('https://example.com/','https://example.org/other')
+    if b[-8:]==b'SITEOFF1':
+        assert url=='https://example.net/calculator/'
+        with ZipFile(path) as z:
+            rows=z.read("offline/index.tsv").decode().splitlines()
+            assert len(rows)==5
+            assert b"#9466ff" in z.read("offline/colors.css")
+            for row in rows: assert z.read("offline/"+row.split("\t")[2])
+    else:
+        assert url in ('https://example.com/','https://example.org/other')
     print(path.name,'verified x64 PE, embedded site icon and HTTPS payload:',url)

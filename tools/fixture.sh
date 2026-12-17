@@ -28,6 +28,24 @@ for apk in "$OUT"/*.apk; do
  test -n "$icon_path"
  unzip -p "$apk" "$icon_path" | cmp - "$OUT/fixture.png"
  unzip -p "$apk" assets/start-url.txt; printf '\n'
+ case "$apk" in
+   *.offline.apk)
+     if "$BT/aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'; then echo 'Unexpected Internet permission' >&2; exit 1; fi
+     python3 - "$apk" <<'PYOFF'
+import sys,zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+ rows=z.read("assets/offline/index.tsv").decode().splitlines()
+ assert len(rows)==5
+ assert {r.split("\t")[0] for r in rows}=={"https://example.net/calculator/","https://example.net/calculator/help.html","https://example.net/calculator/style.css","https://example.net/calculator/calc.js","https://example.net/calculator/values.json"}
+ assert b"#9466ff" in z.read("assets/site-colors.css")
+ for r in rows: assert z.read("assets/offline/"+r.split("\t")[2])
+PYOFF
+     ;;
+   *)
+     "$BT/aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'
+     ;;
+ esac
+
 done
 python3 tools/check-windows.py "$OUT"
 echo "Verified exports in $OUT"

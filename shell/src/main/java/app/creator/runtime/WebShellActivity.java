@@ -9,7 +9,9 @@ import android.webkit.*;
 import android.widget.*;
 import java.io.*;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
+import static app.creator.runtime.SiteOrigin.parse;
+import static app.creator.runtime.SiteOrigin.valid;
 import java.util.*;
 
 /**
@@ -19,24 +21,32 @@ import java.util.*;
 public final class WebShellActivity extends Activity {
   WebView page;
   URI start;
+  FrameLayout frame;
+  View fullscreen;
+  WebChromeClient.CustomViewCallback fullscreenCallback;
+  int savedSystemUi;
+  AlertDialog loadError;
+  String css = "";
 
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
-    try (InputStream f = getAssets().open("start-url.txt")) {
-      byte[] b = new byte[2049];
-      int count = 0, n;
-      while (count < b.length && (n = f.read(b, count, b.length - count)) > 0) count += n;
-      if (count > 2048) throw new IOException();
-      start = new URI(new String(b, 0, count, StandardCharsets.UTF_8));
+    try {
+      start = new URI(OfflineAssets.readText(getAssets(), "start-url.txt", 2048));
       if (!valid(start)) throw new IOException();
     } catch (Exception e) {
       Toast.makeText(this, "Некорректный адрес", Toast.LENGTH_LONG).show();
       finish();
       return;
     }
+    OfflineAssets offline = new OfflineAssets(getAssets(), start);
+    boolean snapshot = offline.isSnapshot();
     page = new WebView(this);
-    FrameLayout frame = new FrameLayout(this);
+    frame = new FrameLayout(this);
+    try {
+      css = OfflineAssets.readText(getAssets(), "site-colors.css", 64 * 1024);
+    } catch (IOException ignored) {
+    }
     frame.addView(page);
     frame.setOnApplyWindowInsetsListener(
         (v, i) -> {
@@ -50,6 +60,7 @@ public final class WebShellActivity extends Activity {
     setContentView(frame);
     WebSettings w = page.getSettings();
     w.setJavaScriptEnabled(true);
+    // The exported offline APK has a distinct package ID and storage sandbox.
     w.setDomStorageEnabled(true);
     w.setAllowFileAccess(false);
     w.setAllowContentAccess(false);
@@ -59,7 +70,46 @@ public final class WebShellActivity extends Activity {
     w.setSafeBrowsingEnabled(true);
     w.setJavaScriptCanOpenWindowsAutomatically(false);
     w.setSupportMultipleWindows(false);
+    w.setMediaPlaybackRequiresUserGesture(true);
+    w.setSaveFormData(false);
+    page.setImportantForAutofill(snapshot
+        ? View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS : View.IMPORTANT_FOR_AUTOFILL_YES);
+    CookieManager.getInstance().setAcceptCookie(!snapshot);
+    if (snapshot) {
+      // Service worker requests are not necessarily routed through WebViewClient.
+      ServiceWorkerController workers = ServiceWorkerController.getInstance();
+      workers.getServiceWorkerWebSettings().setBlockNetworkLoads(true);
+      workers.getServiceWorkerWebSettings().setAllowFileAccess(false);
+      workers.getServiceWorkerWebSettings().setAllowContentAccess(false);
+      workers.setServiceWorkerClient(new ServiceWorkerClient() {
+        @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+          WebResourceResponse saved = offline.intercept(request);
+          return saved == null ? OfflineAssets.missing() : saved;
+        }
+      });
+    }
     CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
+    page.setWebChromeClient(new WebChromeClient() {
+      @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+        if (fullscreen != null || view.getParent() != null) {
+          callback.onCustomViewHidden();
+          return;
+        }
+        fullscreen = view;
+        fullscreenCallback = callback;
+        savedSystemUi = getWindow().getDecorView().getSystemUiVisibility();
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        view.setBackgroundColor(android.graphics.Color.BLACK);
+        frame.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        page.setVisibility(View.INVISIBLE);
+      }
+
+      @Override public void onHideCustomView() {
+        hideFullscreen();
+      }
+    });
     page.setWebViewClient(
         new WebViewClient() {
           @Override
@@ -69,7 +119,7 @@ public final class WebShellActivity extends Activity {
             if (!valid(u)) return true;
             if (!r.isForMainFrame()) return false;
             if (same(u)) return false;
-            if (r.hasGesture()) external(u);
+            if (!snapshot && r.hasGesture()) external(u);
             else
               Toast.makeText(
                       WebShellActivity.this,
@@ -84,10 +134,39 @@ public final class WebShellActivity extends Activity {
             if (!same(parse(url))) v.stopLoading();
           }
 
+          @Override public void onPageFinished(WebView view, String url) {
+            if (css.isEmpty() || !same(parse(url)) || !same(parse(view.getUrl()))) return;
+            String origin = start.getScheme().toLowerCase(Locale.ROOT) + "://" + start.getRawAuthority();
+            view.evaluateJavascript("(function(){if(location.origin!==new URL("
+                + JSONObject.quote(origin) + ").origin)return;const s=document.createElement('style');"
+                + "const d=document.getElementById('creator-export-appearance');if(d)d.remove();"
+                + "s.id='creator-export-appearance';s.textContent=" + JSONObject.quote(css)
+                + ";(document.head||document.documentElement).appendChild(s);})();", null);
+          }
+
+          @Override public void onReceivedError(WebView view, WebResourceRequest request,
+              WebResourceError error) {
+            if (isFinishing() || !request.isForMainFrame()
+                || !same(parse(request.getUrl().toString())) || loadError != null) return;
+            String url = request.getUrl().toString();
+            loadError = new AlertDialog.Builder(WebShellActivity.this)
+                .setMessage(snapshot ? "Эта страница не сохранена в офлайн-копии." : "Не удалось открыть страницу. Проверьте подключение и повторите.")
+                .setNegativeButton("Закрыть", null)
+                .setPositiveButton("Повторить", (dialog, button) -> view.loadUrl(url))
+                .create();
+            loadError.setOnDismissListener(dialog -> loadError = null);
+            loadError.show();
+          }
+
           @Override
           public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
             String scheme = r.getUrl().getScheme();
-            if ("https".equalsIgnoreCase(scheme)) return null;
+            if ("https".equalsIgnoreCase(scheme)) {
+              if (!snapshot) return null;
+              WebResourceResponse saved = same(parse(r.getUrl().toString()))
+                  ? offline.intercept(r) : null;
+              return saved == null ? OfflineAssets.missing() : saved;
+            }
             return new WebResourceResponse(
                 "text/plain",
                 "utf-8",
@@ -97,28 +176,11 @@ public final class WebShellActivity extends Activity {
                 new ByteArrayInputStream(new byte[0]));
           }
         });
-    page.loadUrl(start.toASCIIString());
+    if (state == null || page.restoreState(state) == null) page.loadUrl(start.toASCIIString());
   }
 
-  private static URI parse(String s) {
-    try {
-      return URI.create(s);
-    } catch (IllegalArgumentException ex) {
-      return null;
-    }
-  }
-
-  private static boolean valid(URI u) {
-    return u != null
-        && "https".equalsIgnoreCase(u.getScheme())
-        && u.getHost() != null
-        && u.getUserInfo() == null;
-  }
-
-  private boolean same(URI u) {
-    return valid(u)
-        && start.getHost().equalsIgnoreCase(u.getHost())
-        && (u.getPort() < 0 ? 443 : u.getPort()) == (start.getPort() < 0 ? 443 : start.getPort());
+  private boolean same(URI uri) {
+    return SiteOrigin.same(start, uri);
   }
 
   private void external(URI u) {
@@ -142,12 +204,47 @@ public final class WebShellActivity extends Activity {
 
   @Override
   public void onBackPressed() {
-    if (page != null && page.canGoBack()) page.goBack();
+    if (fullscreen != null) hideFullscreen();
+    else if (page != null && page.canGoBack()) page.goBack();
     else super.onBackPressed();
+  }
+
+  private void hideFullscreen() {
+    if (fullscreen == null) return;
+    frame.removeView(fullscreen);
+    fullscreen = null;
+    page.setVisibility(View.VISIBLE);
+    getWindow().getDecorView().setSystemUiVisibility(savedSystemUi);
+    WebChromeClient.CustomViewCallback callback = fullscreenCallback;
+    fullscreenCallback = null;
+    callback.onCustomViewHidden();
+  }
+
+  @Override public void onResume() {
+    super.onResume();
+    if (page != null) page.onResume();
+  }
+
+  @Override public void onPause() {
+    hideFullscreen();
+    if (page != null) {
+      page.onPause();
+      // WebView.onPause does not necessarily pause a page's media elements.
+      page.evaluateJavascript("document.querySelectorAll('video,audio').forEach(e=>e.pause())", null);
+      CookieManager.getInstance().flush();
+    }
+    super.onPause();
+  }
+
+  @Override public void onSaveInstanceState(Bundle state) {
+    super.onSaveInstanceState(state);
+    if (page != null) page.saveState(state);
   }
 
   @Override
   public void onDestroy() {
+    hideFullscreen();
+    if (loadError != null) loadError.dismiss();
     if (page != null) {
       ViewParent parent = page.getParent();
       if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(page);

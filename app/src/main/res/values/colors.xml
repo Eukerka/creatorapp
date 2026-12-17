@@ -1,0 +1,14 @@
+<resources>
+    <color name="studio_background">#F6F5F8</color>
+    <color name="studio_panel">#FFFFFF</color>
+    <color name="studio_input">#F8F7FA</color>
+    <color name="studio_outline">#DFDCE6</color>
+    <color name="studio_text">#22212A</color>
+    <color name="studio_muted">#605C6A</color>
+    <color name="studio_accent">#6246B5</color>
+    <color name="studio_on_accent">#FFFFFF</color>
+    <color name="studio_accent_panel">#EDE6FF</color>
+    <color name="studio_ripple">#226246B5</color>
+    <color name="studio_error">#AA273F</color>
+    <color name="studio_green">#24694B</color>
+</resources>

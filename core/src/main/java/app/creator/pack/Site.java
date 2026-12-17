@@ -9,6 +9,12 @@ import java.util.Locale;
 public final class Site {
   public final String url, label, packageName, host;
 
+  private Site(Site site,boolean offline){
+    url=site.url;label=site.label;host=site.host;
+    packageName=site.packageName+(offline?".offline":"");
+  }
+  public Site offlineVariant(){return new Site(this,true);}
+
   public Site(String raw, String name) {
     URI u;
     try {

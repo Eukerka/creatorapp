@@ -53,27 +53,54 @@ final class AndroidTemplate {
   }
 
   static byte[] manifest(byte[] orig, Site site) throws IOException {
-    check(orig.length >= 12 && u16(orig, 0) == 3);
-    ByteArrayOutputStream all = new ByteArrayOutputStream();
-    int h = u16(orig, 2);
-    all.write(orig, 0, h);
-    boolean seen = false;
-    for (int off = h; off < orig.length; ) {
-      int size = i32(orig, off + 4);
-      check(size >= 8 && size <= orig.length - off);
-      if (u16(orig, off) == 1) {
-        check(!seen);
-        seen = true;
-        byte[] p = Arrays.copyOfRange(orig, off, off + size);
-        byte[] q = pool(p, site);
-        all.write(q);
-      } else all.write(orig, off, size);
-      off += size;
+    return manifest(orig,site,false);
+  }
+
+  private static String poolString(byte[] p,int i)throws IOException{
+    int head=u16(p,2), count=i32(p,8), start=i32(p,20);
+    if(i<0||i>=count)return "";
+    boolean utf8=(i32(p,16)&256)!=0;
+    int[] at={start+i32(p,head+4*i)};
+    check(at[0]>=start&&at[0]<p.length-2);
+    int units=length(p,at,utf8), n=utf8?length(p,at,true):units*2;
+    check(n>=0&&n<=p.length-at[0]);
+    return new String(p,at[0],n,utf8?StandardCharsets.UTF_8:StandardCharsets.UTF_16LE);
+  }
+
+  static byte[] manifest(byte[] orig,Site site,boolean offline)throws IOException{
+    check(orig.length>=12&&u16(orig,0)==3);
+    ByteArrayOutputStream all=new ByteArrayOutputStream();
+    int h=u16(orig,2);all.write(orig,0,h);
+    byte[] strings=null;
+    boolean skipping=false,removed=false;
+    for(int off=h;off<orig.length;){
+      int size=i32(orig,off+4), type=u16(orig,off);
+      check(size>=8&&size<=orig.length-off);
+      if(type==1){
+        check(strings==null);
+        strings=Arrays.copyOfRange(orig,off,off+size);
+        all.write(pool(strings,site));
+      }else if(skipping){
+        check(type==0x103&&size>=24&&"uses-permission".equals(poolString(strings,i32(orig,off+20))));
+        skipping=false;removed=true;
+      }else{
+        boolean target=false;
+        if(offline&&type==0x102&&size>=36&&strings!=null&&"uses-permission".equals(poolString(strings,i32(orig,off+20)))){
+          int start=16+u16(orig,off+24), width=u16(orig,off+26), count=u16(orig,off+28);
+          check(start>=36&&width>=20&&count<100&&start+width*count<=size);
+          for(int i=0;i<count;i++){
+            int p=off+start+i*width;
+            if("name".equals(poolString(strings,i32(orig,p+4)))&&u16(orig,p+14)==0x300
+                &&"android.permission.INTERNET".equals(poolString(strings,i32(orig,p+16))))target=true;
+          }
+        }
+        if(target)skipping=true;
+        else all.write(orig,off,size);
+      }
+      off+=size;
     }
-    check(seen);
-    byte[] out = all.toByteArray();
-    put32(out, 4, out.length);
-    return out;
+    check(strings!=null&&!skipping&&(!offline||removed));
+    byte[] out=all.toByteArray();put32(out,4,out.length);return out;
   }
 
   static byte[] pool(byte[] p, Site site) throws IOException {

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,10 +21,27 @@ func main() {
 		note("Cannot find the launcher.")
 		return
 	}
-	s := urlFromFile(self)
+	s, offline := payloadFromFile(self)
 	if s == "" {
 		note("The site address is missing or invalid.")
 		return
+	}
+	var profile string
+	dir := filepath.Join(filepath.Dir(self), "offline")
+	if offline {
+		srv, address, err := serveOffline(dir, s)
+		if err != nil {
+			note("Offline copy could not open. Extract the whole ZIP again.")
+			return
+		}
+		defer srv.Close()
+		profile, err = os.MkdirTemp("", "CreatorApp-offline-")
+		if err != nil {
+			note("Cannot create isolated browser profile.")
+			return
+		}
+		defer os.RemoveAll(profile)
+		s = address
 	}
 	// Native browser app window, not a bundled browser. Use installed, known browser locations only.
 	for _, name := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
@@ -34,7 +52,19 @@ func main() {
 		for _, sub := range []string{"Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"} {
 			browser := filepath.Join(dir, filepath.FromSlash(sub))
 			if a, e := os.Stat(browser); e == nil && !a.IsDir() {
-				if exec.Command(browser, "--app="+s).Start() == nil {
+				args := []string{"--app=" + s}
+				if profile != "" {
+					args = append(args, "--user-data-dir="+profile, "--no-first-run", "--disable-background-networking", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+					if local, err := url.Parse(s); err == nil {
+						args = append(args, "--proxy-server=http://"+local.Host, "--proxy-bypass-list=<-loopback>;"+local.Host)
+					}
+				}
+				cmd := exec.Command(browser, args...)
+				if cmd.Start() == nil {
+					if profile != "" {
+						cmd.Wait()
+					}
+
 					return
 				}
 			}

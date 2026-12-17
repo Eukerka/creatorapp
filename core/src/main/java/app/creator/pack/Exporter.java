@@ -77,6 +77,14 @@ public final class Exporter {
       PrivateKey key,
       X509Certificate cert)
       throws Exception {
+    android(template,site,iconPng,cache,output,key,cert,null,null);
+  }
+
+  public static void android(InputStream template,Site site,byte[] iconPng,File cache,File output,
+      PrivateKey key,X509Certificate cert,String css,OfflineSnapshot snapshot)throws Exception {
+    byte[] colors=colors(css);
+    validateSnapshot(site,snapshot);
+    if(snapshot!=null)site=site.offlineVariant();
     File tmp = File.createTempFile("unsigned-wrapper-", ".apk", cache);
     try {
       int bits = 0;
@@ -88,7 +96,7 @@ public final class Exporter {
           if (e.isDirectory() || n.startsWith("META-INF/")) continue;
           byte[] b = read(in, 8 * 1024 * 1024);
           if (n.equals("AndroidManifest.xml")) {
-            b = AndroidTemplate.manifest(b, site);
+            b = AndroidTemplate.manifest(b, site, snapshot != null);
             bits |= 1;
           } else if (n.equals("resources.arsc")) {
             b = AndroidTemplate.resources(b, site);
@@ -101,6 +109,9 @@ public final class Exporter {
         }
         if (bits != 15) throw new IOException("Неполный APK-шаблон.");
         stored(out, enc, "assets/start-url.txt", site.url.getBytes(StandardCharsets.UTF_8));
+        if(colors.length>0)stored(out,enc,"assets/site-colors.css",colors);
+        if(snapshot!=null)for(Map.Entry<String,byte[]> e:snapshot.assets().entrySet())
+          stored(out,enc,"assets/"+e.getKey(),e.getValue());
       }
       ApkSigner.SignerConfig signer =
           new ApkSigner.SignerConfig.Builder("site", key, Collections.singletonList(cert)).build();
@@ -127,14 +138,28 @@ public final class Exporter {
 
   public static void windows(InputStream stub, Site site, byte[] png, OutputStream dest)
       throws IOException {
+    windows(stub,site,png,dest,null,null);
+  }
+
+  public static void windows(InputStream stub,Site site,byte[] png,OutputStream dest,
+      String css, OfflineSnapshot snapshot)throws IOException {
+    byte[] colors=colors(css);
+    validateSnapshot(site,snapshot);
+    if(snapshot==null&&colors.length>0)throw new IOException("Цвета Windows можно применить только к офлайн-копии.");
     try (ZipOutputStream z = new ZipOutputStream(dest)) {
       z.putNextEntry(new ZipEntry("OpenSite.exe"));
       z.write(WindowsIcon.apply(read(stub, 8 * 1024 * 1024), png));
       byte[] u = site.url.getBytes(StandardCharsets.UTF_8);
       z.write(u);
       writeLE(z, u.length, 4);
-      z.write("SITEURL1".getBytes(StandardCharsets.US_ASCII));
+      z.write((snapshot==null?"SITEURL1":"SITEOFF1").getBytes(StandardCharsets.US_ASCII));
       z.closeEntry();
+      if(snapshot!=null){
+        for(Map.Entry<String,byte[]> e:snapshot.assets().entrySet()){
+          z.putNextEntry(new ZipEntry(e.getKey()));z.write(e.getValue());z.closeEntry();
+        }
+        if(colors.length>0){z.putNextEntry(new ZipEntry("offline/colors.css"));z.write(colors);z.closeEntry();}
+      }
       z.putNextEntry(new ZipEntry("Site.ico"));
       writeLE(z, 0, 2);
       writeLE(z, 1, 2);
@@ -167,10 +192,23 @@ public final class Exporter {
                   + " Chrome).\r\n"
                   + "Это не установщик; файл не подписан Authenticode. Не обходите предупреждения"
                   + " для незнакомых файлов.\r\n"
+                  + (snapshot==null?"":"Для офлайн-режима распакуйте всю папку offline рядом с OpenSite.exe.\r\n")
                   + "Для обычного ярлыка можно выбрать Site.ico.\r\n")
               .getBytes(StandardCharsets.UTF_8));
       z.closeEntry();
     }
+  }
+
+  private static void validateSnapshot(Site site,OfflineSnapshot snapshot)throws IOException{
+    if(snapshot!=null&&!snapshot.contains(site))throw new IOException("В офлайн-копии нет начальной страницы.");
+  }
+  private static byte[] colors(String css)throws IOException{
+    byte[] b=css==null?new byte[0]:css.getBytes(StandardCharsets.UTF_8);
+    if(b.length>32768)throw new IOException("Настройки цветов слишком большие.");
+    // Style definitions must not load other resources or terminate a style element.
+    if(css!=null&&(css.indexOf('<')>=0||css.indexOf('\\')>=0||css.indexOf('@')>=0||
+        css.toLowerCase(Locale.ROOT).contains("url(")))throw new IOException("Недопустимый стиль цветов.");
+    return b;
   }
 
   static void writeLE(OutputStream o, int n, int bytes) throws IOException {

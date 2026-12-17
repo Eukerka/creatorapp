@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.Creator" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/studio_background</item>
+        <item name="android:colorAccent">@color/studio_accent</item>
+        <item name="android:statusBarColor">@color/studio_background</item>
+        <item name="android:navigationBarColor">@color/studio_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>
