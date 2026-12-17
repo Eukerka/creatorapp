@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' }
+def generated = layout.buildDirectory.dir('generated/siteTemplates')
+android {
+ namespace 'app.creator.studio'
+ compileSdk 36
+ buildToolsVersion '36.0.0'
+ defaultConfig { applicationId 'app.creator.studio'; minSdk 26; targetSdk 35; versionCode 1; versionName '0.1.0' }
+ sourceSets.main.assets.srcDir(generated)
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+ packaging { resources { excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*'] } }
+}
+dependencies { implementation project(':core') }
+def win = tasks.register('buildWindowsTemplate', Exec) {
+ inputs.files(rootProject.fileTree('windows') { include '*.go', 'go.mod' })
+ outputs.file(generated.map { it.file('desktop.bin') })
+ workingDir rootProject.file('windows')
+ environment 'GOOS', 'windows'
+ environment 'GOARCH', 'amd64'
+ environment 'CGO_ENABLED', '0'
+ environment 'GOPROXY', 'off'
+ def out = generated.get().file('desktop.bin').asFile
+ doFirst { out.parentFile.mkdirs() }
+ commandLine 'go', 'build', '-trimpath', '-buildvcs=false', '-ldflags=-s -w -H=windowsgui', '-o', out.absolutePath, '.'
+}
+def shellAsset = tasks.register('prepareShellTemplate', Copy) {
+ dependsOn ':shell:assembleRelease'
+ from(project(':shell').layout.buildDirectory.file('outputs/apk/release/shell-release-unsigned.apk'))
+ into generated
+ rename { 'shell.bin' }
+}
+tasks.named('preBuild').configure { dependsOn win, shellAsset }

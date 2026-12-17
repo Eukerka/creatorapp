@@ -1,0 +1,8 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'app.creator.runtime'
+ compileSdk 36
+ buildToolsVersion '36.0.0'
+ defaultConfig { applicationId 'app.creator.shelltemplate'; minSdk 26; targetSdk 35; versionCode 1; versionName '1.0' }
+ buildTypes { release { minifyEnabled false } }
+}
