@@ -21,7 +21,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -71,8 +70,9 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     style = new StudioStyle(this);
     builds = StudioBuilds.get(this);
-    setupWindow();
     buildUi();
+    // setContentView installs PhoneWindow's decor. Never access a controller before this point.
+    setupWindow();
     if (state != null) {
       url.setText(state.getString("url", ""));
       title.setText(state.getString("title", ""));
@@ -97,13 +97,8 @@ public final class MainActivity extends Activity {
             == Configuration.UI_MODE_NIGHT_YES;
     if (Build.VERSION.SDK_INT >= 30) {
       getWindow().setDecorFitsSystemWindows(false);
-      WindowInsetsController controller = getWindow().getInsetsController();
-      if (controller != null) {
-        int mask =
-            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        controller.setSystemBarsAppearance(dark ? 0 : mask, mask);
-      }
+      // Light/dark bar icon appearance comes from Theme.Creator, including night mode.
+      // No controller is needed while the window is still attaching.
     } else {
       int flags =
           View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -200,7 +195,7 @@ public final class MainActivity extends Activity {
           dismissKeyboard();
           return true;
         });
-    useIcon = option(siteCard, "Иконка с сайта", null);
+    useIcon = option(siteCard, "Иконка с сайта");
     useIcon.setChecked(true);
     add(body, siteCard, 0, 10, MATCH);
 
@@ -211,12 +206,18 @@ public final class MainActivity extends Activity {
     editColors.setTextColor(style.text);
     editColors.setPadding(style.dp(6), style.dp(3), style.dp(6), style.dp(3));
     add(opts, editColors, 0, 1, MATCH);
-    View divider = new View(this);
-    divider.setBackgroundColor(style.outline);
-    opts.addView(divider, new LinearLayout.LayoutParams(MATCH, style.dp(1)));
-    offline = option(opts, "Сохранить сайт офлайн", "Для публичных статических сайтов");
+    add(body, opts, 0, 10, MATCH);
+
+    // Independent, opt-in build option. Off by default; consent is scoped to this site.
+    LinearLayout offlineCard = card(10);
+    offline = option(offlineCard, "Сохранить офлайн-версию?");
+    TextView offlineDetail = style.label(
+        "Сохраняет публичные страницы и файлы. Вход и серверные функции требуют интернета.",
+        12, style.muted, false);
+    offlineDetail.setPadding(style.dp(6), 0, style.dp(6), style.dp(3));
+    add(offlineCard, offlineDetail, 0, 0, MATCH);
     offline.setOnCheckedChangeListener((v, checked) -> onOfflineToggle(checked));
-    add(body, opts, 0, 16, MATCH);
+    add(body, offlineCard, 0, 16, MATCH);
 
     TextView format = style.label("Формат", 14, style.text, true);
     markHeading(format);
@@ -309,22 +310,11 @@ public final class MainActivity extends Activity {
     return e;
   }
 
-  private Switch option(LinearLayout parent, String label, String detail) {
+  private Switch option(LinearLayout parent, String label) {
     Switch s = new Switch(this);
-    s.setText(detail == null ? label : label + "\n" + detail);
+    s.setText(label);
     s.setTextColor(style.text);
     s.setTextSize(14);
-    if (detail != null) {
-      android.text.SpannableString text = new android.text.SpannableString(s.getText());
-      text.setSpan(
-          new android.text.style.ForegroundColorSpan(style.muted),
-          label.length() + 1,
-          text.length(),
-          0);
-      text.setSpan(
-          new android.text.style.RelativeSizeSpan(.86f), label.length() + 1, text.length(), 0);
-      s.setText(text);
-    }
     s.setShowText(false);
     s.setGravity(Gravity.CENTER_VERTICAL);
     s.setMinHeight(style.dp(48));
@@ -402,29 +392,10 @@ public final class MainActivity extends Activity {
 
   private void onOfflineToggle(boolean checked) {
     if (holdingOffline) return;
-    if (!checked) {
-      offlineUrl = "";
-      refreshOptions();
-      return;
-    }
-    Site site = validSite(false);
-    refreshOptions(); // Don't turn the switch on until the user explicitly consents.
-    if (site == null) return;
-    new AlertDialog.Builder(this)
-        .setTitle("Офлайн-копия")
-        .setMessage(
-            "CreatorApp сохранит доступные страницы сайта и их файлы. Некоторые страницы"
-                + " и ресурсы могут быть пропущены. Вход, формы и функции, которым нужен сервер,"
-                + " без интернета не работают.")
-        .setNegativeButton("Отмена", null)
-        .setPositiveButton(
-            "Включить",
-            (d, w) -> {
-              offlineUrl = site.url;
-              refreshOptions();
-              builds.status("", false);
-            })
-        .show();
+    // Tapping the explicit question is the consent; do not ask twice.
+    Site selected = checked ? validSite(false) : null;
+    offlineUrl = selected == null ? "" : selected.url;
+    refreshOptions();
   }
 
   private Site validSite(boolean withTitle) {

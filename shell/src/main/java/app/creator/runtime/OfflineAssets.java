@@ -18,7 +18,7 @@ final class OfflineAssets {
   OfflineAssets(AssetManager assets, URI start) {
     this.assets = assets;
     try {
-      snapshot = Arrays.asList(assets.list("offline")).contains("index.tsv");
+      snapshot = hasIndex(assets.list("offline"));
       if (!snapshot) return;
       String manifest = readText(assets, "offline/index.tsv", 256 * 1024);
       for (String line : manifest.split("\\r?\\n")) {
@@ -34,6 +34,12 @@ final class OfflineAssets {
     } catch (IOException ignored) {
       // The offline snapshot is optional.
     }
+  }
+
+  static boolean hasIndex(String[] entries) {
+    if (entries == null) return false;
+    for (String entry : entries) if ("index.tsv".equals(entry)) return true;
+    return false;
   }
 
   boolean isSnapshot() { return snapshot; }

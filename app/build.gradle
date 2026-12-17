@@ -4,14 +4,26 @@ android {
  namespace 'app.creator.studio'
  compileSdk 36
  buildToolsVersion '36.0.0'
- defaultConfig { applicationId 'app.creator.studio'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.1.1' }
+ defaultConfig { applicationId 'app.creator.studio'; minSdk 26; targetSdk 35; versionCode 3; versionName '0.1.2' }
  sourceSets.main.assets.srcDir(generated)
+ // The optional lifecycle suite runs the launcher with framework resources, without a phone.
+ if (project.hasProperty('startupCheck')) {
+   sourceSets.test.java.srcDir('src/startupTest/java')
+   testOptions.unitTests.includeAndroidResources = true
+   testOptions.unitTests.all {
+     systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+     if (System.getProperty('robolectric.dependency.dir')) {
+       systemProperty 'robolectric.dependency.dir', System.getProperty('robolectric.dependency.dir')
+     }
+   }
+ }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
  packaging { resources { excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*'] } }
 }
 dependencies {
  implementation project(':core')
  testImplementation 'junit:junit:4.13.2'
+ if (project.hasProperty('startupCheck')) testImplementation 'org.robolectric:robolectric:4.15.1'
 }
 def win = tasks.register('buildWindowsTemplate', Exec) {
  inputs.files(rootProject.fileTree('windows') { include '*.go', 'go.mod' })
