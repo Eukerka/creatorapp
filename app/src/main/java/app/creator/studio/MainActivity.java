@@ -38,14 +38,10 @@ import app.creator.pack.Site;
 /** Compose a website wrapper, then choose what to do with the finished file. */
 public final class MainActivity extends Activity {
   private static final int SAVE = 41;
-  private static final int EDIT_COLORS = 42;
   private static final int ALLOW_INSTALL = 43;
   private static final int INSTALL = 44;
-  private static final String SITE_URL = "site_url";
-  private static final String SITE_CSS = "site_css";
   private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
   private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
-  private static final int CSS_LIMIT = 16384;
 
   private StudioBuilds builds;
   private StudioStyle style;
@@ -53,14 +49,14 @@ public final class MainActivity extends Activity {
   private LinearLayout body, result, statusRow;
   private EditText url, title;
   private Switch useIcon, offline;
-  private Button androidFormat, windows, editColors, build, install, share, save;
+  private Button androidFormat, windows, build, install, share, save;
   private TextView status, resultFilename, resultInfo, formatInfo;
   private ProgressBar spinner;
 
   private StudioArtifact.Type type = StudioArtifact.Type.ANDROID;
   private StudioArtifact saving, allowingInstall;
   private boolean installing;
-  private String editorUrl = "", cssUrl = "", css = "", offlineUrl = "";
+  private String offlineUrl = "";
   private boolean holdingOffline, wasBusy;
   private String lastResult = "";
   private final Runnable changed = this::render;
@@ -79,10 +75,7 @@ public final class MainActivity extends Activity {
       useIcon.setChecked(state.getBoolean("useIcon", true));
       type =
           state.getBoolean("windows") ? StudioArtifact.Type.WINDOWS : StudioArtifact.Type.ANDROID;
-      css = state.getString("css", "");
-      cssUrl = state.getString("cssUrl", "");
       offlineUrl = state.getString("offlineUrl", "");
-      editorUrl = state.getString("editorUrl", "");
       saving = StudioArtifact.decode(state.getString("saving"));
       allowingInstall = StudioArtifact.decode(state.getString("allowingInstall"));
       installing = state.getBoolean("installing");
@@ -199,20 +192,11 @@ public final class MainActivity extends Activity {
     useIcon.setChecked(true);
     add(body, siteCard, 0, 10, MATCH);
 
-    LinearLayout opts = card(10);
-    editColors = style.button("Цвета сайта   ›", 15, this::openEditor);
-    editColors.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-    editColors.setBackground(style.touch(style.panel, 0, 9));
-    editColors.setTextColor(style.text);
-    editColors.setPadding(style.dp(6), style.dp(3), style.dp(6), style.dp(3));
-    add(opts, editColors, 0, 1, MATCH);
-    add(body, opts, 0, 10, MATCH);
-
     // Independent, opt-in build option. Off by default; consent is scoped to this site.
     LinearLayout offlineCard = card(10);
     offline = option(offlineCard, "Сохранить офлайн-версию?");
     TextView offlineDetail = style.label(
-        "Сохраняет публичные страницы и файлы. Вход и серверные функции требуют интернета.",
+        "Сохраняет публичные страницы и файлы. Запросы к серверу сайта работают только при наличии сети.",
         12, style.muted, false);
     offlineDetail.setPadding(style.dp(6), 0, style.dp(6), style.dp(3));
     add(offlineCard, offlineDetail, 0, 0, MATCH);
@@ -368,21 +352,17 @@ public final class MainActivity extends Activity {
 
   private void refreshOptions() {
     String address = matchingAddress();
-    boolean custom = !css.isEmpty() && cssUrl.equals(address);
-    editColors.setText(custom ? "Цвета сайта   ·   настроены   ›" : "Цвета сайта   ›");
     holdingOffline = true;
     offline.setChecked(!offlineUrl.isEmpty() && offlineUrl.equals(address));
     holdingOffline = false;
     formatInfo.setText(
         androidTarget()
             ? "Android 8+. Подпись остаётся на этом устройстве."
-            : custom && !offline.isChecked()
-                ? "Windows x64, Edge или Chrome. Цвета работают только в офлайн-копии."
-                : "Windows x64. Для запуска нужен Edge или Chrome.");
+            : "Windows x64. Нужен WebView2 Runtime, отдельный браузер не нужен.");
   }
 
   private String matchingAddress() {
-    if (cssUrl.isEmpty() && offlineUrl.isEmpty()) return "";
+    if (offlineUrl.isEmpty()) return "";
     try {
       return new Site(url.getText().toString(), "").url;
     } catch (IllegalArgumentException ex) {
@@ -416,31 +396,13 @@ public final class MainActivity extends Activity {
     }
   }
 
-  private void openEditor() {
-    Site site = validSite(false);
-    if (site == null || builds.busy()) return;
-    dismissKeyboard();
-    editorUrl = site.url;
-    Intent intent =
-        new Intent(this, ColorEditorActivity.class)
-            .putExtra(SITE_URL, site.url)
-            .putExtra(SITE_CSS, site.url.equals(cssUrl) ? css : "");
-    try {
-      startActivityForResult(intent, EDIT_COLORS);
-    } catch (ActivityNotFoundException e) {
-      editorUrl = "";
-      builds.status("Редактор цветов недоступен.", true);
-    }
-  }
-
   private void startBuild() {
     if (builds.busy()) return;
     Site site = validSite(true);
     if (site == null) return;
     dismissKeyboard();
     boolean snapshot = site.url.equals(offlineUrl);
-    String rules = site.url.equals(cssUrl) && (androidTarget() || snapshot) ? css : "";
-    builds.generate(site, type, useIcon.isChecked(), rules, snapshot);
+    builds.generate(site, type, useIcon.isChecked(), snapshot);
   }
 
   private void dismissKeyboard() {
@@ -455,8 +417,6 @@ public final class MainActivity extends Activity {
     url.setEnabled(!locked);
     title.setEnabled(!locked);
     useIcon.setEnabled(!locked);
-    editColors.setEnabled(!locked);
-    editColors.setAlpha(locked ? .62f : 1f);
     offline.setEnabled(!locked);
     androidFormat.setEnabled(!locked);
     windows.setEnabled(!locked);
@@ -604,10 +564,7 @@ public final class MainActivity extends Activity {
     b.putString("title", title.getText().toString());
     b.putBoolean("useIcon", useIcon.isChecked());
     b.putBoolean("windows", !androidTarget());
-    b.putString("css", css);
-    b.putString("cssUrl", cssUrl);
     b.putString("offlineUrl", offlineUrl);
-    b.putString("editorUrl", editorUrl);
     b.putString("saving", saving == null ? null : saving.encode());
     b.putString("allowingInstall", allowingInstall == null ? null : allowingInstall.encode());
     b.putBoolean("installing", installing);
@@ -623,16 +580,6 @@ public final class MainActivity extends Activity {
       if (resultCode == RESULT_OK && a != null && data != null && data.getData() != null)
         builds.save(a, data.getData());
       render();
-    } else if (request == EDIT_COLORS) {
-      if (resultCode == RESULT_OK && data != null && !editorUrl.isEmpty()) {
-        String rules = data.getStringExtra(SITE_CSS);
-        if (rules != null && rules.length() <= CSS_LIMIT) {
-          cssUrl = editorUrl;
-          css = rules;
-        }
-      }
-      editorUrl = "";
-      refreshOptions();
     } else if (request == ALLOW_INSTALL) {
       StudioArtifact a = allowingInstall;
       allowingInstall = null;

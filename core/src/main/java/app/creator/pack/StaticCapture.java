@@ -14,7 +14,7 @@ public final class StaticCapture {
     private static final Pattern ATTR=Pattern.compile("(?is)([a-z][a-z0-9_:-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'<>]+))");
     private static final Pattern CSS=Pattern.compile("(?is)url\\(\\s*['\"]?([^\\s'\"()]+)|@import\\s*['\"]([^'\"]+)");
     private static final Pattern JS=Pattern.compile("(?m)\\b(?:import\\s*(?:\\(\\s*|[^\\n]{0,256}?\\sfrom\\s+)?|export[^\\n]{0,256}?\\sfrom\\s+)['\"]((?:/|\\./|\\.\\./)[^'\"]+)['\"]");
-    private static final Pattern STATIC_FETCH=Pattern.compile("(?i)\\bfetch\\s*\\(\\s*['\"]((?:/|\\./|\\.\\./)[^'\"?#]{1,240}\\.(?:json|csv|tsv|txt|xml|wasm))['\"]\\s*\\)");
+    private static final Pattern STATIC_FETCH=Pattern.compile("(?i)\\bfetch\\s*\\(\\s*['\"]([^'\"?#]{1,240}\\.(?:json|csv|tsv|txt|xml|wasm)(?:\\?[^'\"#]{1,90})?)['\"]\\s*\\)");
     private static final Pattern STATIC_URL=Pattern.compile("(?i)\\bnew\\s+URL\\s*\\(\\s*['\"]((?:/|\\./|\\.\\./)[^'\"?#]{1,240}\\.(?:json|csv|tsv|txt|xml|wasm))['\"]\\s*,\\s*import\\.meta\\.url\\s*\\)");
     private StaticCapture(){}
     static class Resource {
@@ -45,10 +45,17 @@ public final class StaticCapture {
         ArrayDeque<Job> assets=new ArrayDeque<>(), pages=new ArrayDeque<>();
         pages.add(new Job(URI.create(OfflineSnapshot.key(start)),start,0,true));
         Set<String> seen=new HashSet<>();
+        Map<String, List<String>> documentFetches=new HashMap<>();
+        Set<String> processedDocumentFetches=new HashSet<>();
         int count=0;
         while((!assets.isEmpty()||!pages.isEmpty())&&seen.size()<OfflineSnapshot.MAX_FILES){
             Job job=!assets.isEmpty()?assets.remove():pages.remove(); URI u=job.url;
-            if(!seen.add(u.toASCIIString()))continue;
+            String key=u.toASCIIString();
+            if(!seen.add(key)){
+                enqueueDocumentFetches(key,job.document,documentFetches,processedDocumentFetches,
+                    origin,job.depth,assets,out);
+                continue;
+            }
             boolean first=seen.size()==1;
             if(job.page&&++count>MAX_PAGES){out.omit();continue;}
             try {
@@ -62,7 +69,11 @@ public final class StaticCapture {
                 if(html||r.mime.endsWith("javascript")){
                     String source=new String(r.body,StandardCharsets.UTF_8);
                     Matcher fetches=STATIC_FETCH.matcher(source), urls=STATIC_URL.matcher(source);
-                    for(int i=0;i<64&&fetches.find();i++)enqueue(document,document,origin,fetches.group(1),job.depth,false,assets,out);
+                    List<String> refs=new ArrayList<>();
+                    for(int i=0;i<64&&fetches.find();i++)refs.add(fetches.group(1));
+                    if(!refs.isEmpty())documentFetches.put(key,refs);
+                    enqueueDocumentFetches(key,document,documentFetches,processedDocumentFetches,
+                        origin,job.depth,assets,out);
                     for(int i=0;i<64&&urls.find();i++)enqueue(u,document,origin,urls.group(1),job.depth,false,assets,out);
                 }
                 if(html){
@@ -80,6 +91,12 @@ public final class StaticCapture {
         }
         if(!assets.isEmpty()||!pages.isEmpty())out.omit();
         return out;
+    }
+    private static void enqueueDocumentFetches(String key,URI document,Map<String,List<String>> lists,
+            Set<String> processed,String origin,int depth,ArrayDeque<Job> assets,OfflineSnapshot out){
+        List<String> refs=lists.get(key);
+        if(refs==null||!processed.add(key+"\n"+document.toASCIIString()))return;
+        for(String ref:refs)enqueue(document,document,origin,ref,depth,false,assets,out);
     }
     private static URI baseHref(URI u,String origin,Resource r,OfflineSnapshot out){
         Matcher tag=BASE.matcher(new String(r.body,StandardCharsets.UTF_8));

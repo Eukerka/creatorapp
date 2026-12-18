@@ -9,11 +9,13 @@ import java.util.Locale;
 public final class Site {
   public final String url, label, packageName, host;
 
-  private Site(Site site,boolean offline){
+  private Site(Site site,String suffix){
     url=site.url;label=site.label;host=site.host;
-    packageName=site.packageName+(offline?".offline":"");
+    packageName=site.packageName+suffix;
   }
-  public Site offlineVariant(){return new Site(this,true);}
+  public Site offlineVariant(){return new Site(this,".offline");}
+
+  public Site hybridVariant(){return new Site(this,".hybrid");}
 
   public Site(String raw, String name) {
     URI u;

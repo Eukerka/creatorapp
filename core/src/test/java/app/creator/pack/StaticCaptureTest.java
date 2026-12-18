@@ -30,6 +30,31 @@ public class StaticCaptureTest {
     assertTrue(fetched.indexOf("/calc/math.js")<fetched.indexOf("/calc/help.html"));
     assertTrue(s.offlineVariant().packageName.endsWith(".offline"));
   }
+  @Test public void sharedScriptIsReadOnceButResolvesDataFromEachDocument()throws Exception{
+    Site s=new Site("https://example.com/alpha/","Calculator");
+    int[] scriptReads={0};
+    OfflineSnapshot snap=StaticCapture.capture(s,u->{
+      switch(u.getPath()) {
+        case "/alpha/":
+        case "/beta/":
+          return r("text/html","<a href='/beta/'>Beta</a><script src='/shared.js'></script>");
+        case "/shared.js":
+          scriptReads[0]++;
+          return r("application/javascript","fetch('rates.json?v=2'); fetch('write.json',{method:'POST'});");
+        case "/alpha/rates.json":
+        case "/beta/rates.json":
+          assertEquals("v=2",u.getQuery());
+          return r("application/json","{}");
+        default: throw new AssertionError(u);
+      }
+    });
+    String index=new String(snap.assets().get("offline/index.tsv"),StandardCharsets.UTF_8);
+    assertTrue(index.contains("/alpha/rates.json?v=2\t"));
+    assertTrue(index.contains("/beta/rates.json?v=2\t"));
+    assertEquals(1,scriptReads[0]);
+    assertEquals(5,snap.fileCount());
+    assertEquals(0,snap.omittedCount());
+  }
   @Test public void honorsRelativeSameOriginBase()throws Exception{
     Site s=new Site("https://example.com/","Calculator");
     OfflineSnapshot snap=StaticCapture.capture(s,u->{

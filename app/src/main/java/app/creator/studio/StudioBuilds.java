@@ -122,7 +122,7 @@ final class StudioBuilds {
     dispatch();
   }
 
-  void generate(Site site, StudioArtifact.Type type, boolean icon, String css, boolean offline) {
+  void generate(Site site, StudioArtifact.Type type, boolean icon, boolean offline) {
     if (busy) return;
     busy = true;
     status(offline ? "Сохраняю офлайн-копию…" : "Подготавливаю приложение…", false);
@@ -151,7 +151,7 @@ final class StudioBuilds {
               progress("Собираю и подписываю APK…");
               LocalSigner signer = LocalSigner.open();
               try (InputStream template = app.getAssets().open("shell.bin")) {
-                Exporter.android(
+                Exporter.androidHybrid(
                     template,
                     site,
                     art.png,
@@ -159,14 +159,13 @@ final class StudioBuilds {
                     temp,
                     signer.key,
                     signer.cert,
-                    css,
                     snapshot);
               }
             } else {
               progress("Собираю приложение для Windows…");
               try (InputStream template = app.getAssets().open("desktop.bin");
                   OutputStream dst = new FileOutputStream(temp)) {
-                Exporter.windows(template, site, art.png, dst, css, snapshot);
+                Exporter.windows(template, site, art.png, dst, null, snapshot);
               }
             }
             StudioArtifact a = StudioArtifact.create(type, site.label);

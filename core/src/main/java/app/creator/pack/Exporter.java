@@ -82,9 +82,19 @@ public final class Exporter {
 
   public static void android(InputStream template,Site site,byte[] iconPng,File cache,File output,
       PrivateKey key,X509Certificate cert,String css,OfflineSnapshot snapshot)throws Exception {
+    androidInternal(template,site,iconPng,cache,output,key,cert,css,snapshot,false);
+  }
+
+  public static void androidHybrid(InputStream template,Site site,byte[] iconPng,File cache,File output,
+      PrivateKey key,X509Certificate cert,OfflineSnapshot snapshot)throws Exception {
+    androidInternal(template,site,iconPng,cache,output,key,cert,null,snapshot,snapshot!=null);
+  }
+
+  private static void androidInternal(InputStream template,Site site,byte[] iconPng,File cache,File output,
+      PrivateKey key,X509Certificate cert,String css,OfflineSnapshot snapshot,boolean hybrid)throws Exception {
     byte[] colors=colors(css);
     validateSnapshot(site,snapshot);
-    if(snapshot!=null)site=site.offlineVariant();
+    if(snapshot!=null)site=hybrid?site.hybridVariant():site.offlineVariant();
     File tmp = File.createTempFile("unsigned-wrapper-", ".apk", cache);
     try {
       int bits = 0;
@@ -96,7 +106,7 @@ public final class Exporter {
           if (e.isDirectory() || n.startsWith("META-INF/")) continue;
           byte[] b = read(in, 8 * 1024 * 1024);
           if (n.equals("AndroidManifest.xml")) {
-            b = AndroidTemplate.manifest(b, site, snapshot != null);
+            b = AndroidTemplate.manifest(b, site, snapshot != null && !hybrid);
             bits |= 1;
           } else if (n.equals("resources.arsc")) {
             b = AndroidTemplate.resources(b, site);
@@ -110,6 +120,7 @@ public final class Exporter {
         if (bits != 15) throw new IOException("Неполный APK-шаблон.");
         stored(out, enc, "assets/start-url.txt", site.url.getBytes(StandardCharsets.UTF_8));
         if(colors.length>0)stored(out,enc,"assets/site-colors.css",colors);
+        if(hybrid)stored(out,enc,"assets/offline/hybrid.txt",new byte[]{49});
         if(snapshot!=null)for(Map.Entry<String,byte[]> e:snapshot.assets().entrySet())
           stored(out,enc,"assets/"+e.getKey(),e.getValue());
       }

@@ -1,4 +1,4 @@
-import app.creator.pack.*;
+package app.creator.pack;
 import java.io.*;
 import java.nio.file.*;
 import java.security.*;
@@ -48,6 +48,41 @@ public class ExportFixture {
       Exporter.windows(f,calc,icon,o,css,snapshot);
     }
     System.out.println(offlineName+" | "+calc.label+" | "+calc.url);
+    Site hybrid = new Site("https://example.net/alpha/", "Гибридный калькулятор");
+    for (int beta : new int[]{3,4}) {
+      int[] sharedReads = {0};
+      OfflineSnapshot captured = StaticCapture.capture(hybrid, u -> {
+        switch(u.getPath()) {
+          case "/alpha/":
+          case "/beta/":
+            return resource("text/html", "<a href='/alpha/'>Alpha</a><a href='/beta/'>Beta</a>"
+              + "<img src='/image.png'><input id='retain' type='checkbox'><input id='n' value='7'>"
+              + "<button id='eq'>=</button><output id='answer'></output>"
+              + "<script src='/shared.js'></script>");
+          case "/shared.js":
+            sharedReads[0]++;
+            return resource("application/javascript",
+              "retain.checked=localStorage.getItem('retain')==='1';"
+              + "retain.onchange=()=>localStorage.setItem('retain',retain.checked?'1':'0');"
+              + "eq.onclick=async()=>{answer.value=n.value*(await (await fetch('rates.json?v=2')).json()).factor;};");
+          case "/alpha/rates.json":
+          case "/beta/rates.json":
+            if(!"v=2".equals(u.getQuery()))throw new IOException("Missing version query");
+            return resource("application/json","{\"factor\":"+(u.getPath().startsWith("/alpha")?2:beta)+"}");
+          case "/image.png":
+            return new StaticCapture.Resource("image/png",icon);
+          default: throw new IOException("Missing "+u);
+        }
+      });
+      if(sharedReads[0]!=1||captured.fileCount()!=6||captured.omittedCount()!=0)
+        throw new AssertionError("Wrong saved resource set: "+captured.fileCount());
+      try(InputStream f=new FileInputStream(a[0])){
+        Exporter.androidHybrid(f,hybrid,icon,dir,new File(dir,"hybrid-"+beta+".apk"),key,cert,captured);
+      }
+    }
+  }
+  static StaticCapture.Resource resource(String mime,String body){
+    return new StaticCapture.Resource(mime,body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
   }
   static void add(OfflineSnapshot s,String url,String mime,String text){
     if(!s.add(java.net.URI.create(url),mime,text.getBytes(java.nio.charset.StandardCharsets.UTF_8)))throw new AssertionError(url);

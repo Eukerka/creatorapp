@@ -4,7 +4,7 @@ android {
  namespace 'app.creator.studio'
  compileSdk 36
  buildToolsVersion '36.0.0'
- defaultConfig { applicationId 'app.creator.studio'; minSdk 26; targetSdk 35; versionCode 3; versionName '0.1.2' }
+ defaultConfig { applicationId 'app.creator.studio'; minSdk 26; targetSdk 35; versionCode 4; versionName '0.1.3' }
  sourceSets.main.assets.srcDir(generated)
  // The optional lifecycle suite runs the launcher with framework resources, without a phone.
  if (project.hasProperty('startupCheck')) {
@@ -26,7 +26,7 @@ dependencies {
  if (project.hasProperty('startupCheck')) testImplementation 'org.robolectric:robolectric:4.15.1'
 }
 def win = tasks.register('buildWindowsTemplate', Exec) {
- inputs.files(rootProject.fileTree('windows') { include '*.go', 'go.mod' })
+ inputs.files(rootProject.fileTree('windows') { include '*.go', 'go.mod', 'webview2/**' })
  outputs.file(generated.map { it.file('desktop.bin') })
  workingDir rootProject.file('windows')
  environment 'GOOS', 'windows'

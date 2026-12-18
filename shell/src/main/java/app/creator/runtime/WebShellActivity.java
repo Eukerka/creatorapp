@@ -41,6 +41,7 @@ public final class WebShellActivity extends Activity {
     }
     OfflineAssets offline = new OfflineAssets(getAssets(), start);
     boolean snapshot = offline.isSnapshot();
+    boolean hybrid = offline.isHybrid();
     page = new WebView(this);
     frame = new FrameLayout(this);
     try {
@@ -117,7 +118,7 @@ public final class WebShellActivity extends Activity {
             String s = r.getUrl().toString();
             URI u = parse(s);
             if (!valid(u)) return true;
-            if (!r.isForMainFrame()) return false;
+            if (!r.isForMainFrame()) return hybrid && !same(u);
             if (same(u)) return false;
             if (!snapshot && r.hasGesture()) external(u);
             else
@@ -150,7 +151,7 @@ public final class WebShellActivity extends Activity {
                 || !same(parse(request.getUrl().toString())) || loadError != null) return;
             String url = request.getUrl().toString();
             loadError = new AlertDialog.Builder(WebShellActivity.this)
-                .setMessage(snapshot ? "Эта страница не сохранена в офлайн-копии." : "Не удалось открыть страницу. Проверьте подключение и повторите.")
+                .setMessage(snapshot && !hybrid ? "Эта страница не сохранена в офлайн-копии." : "Не удалось открыть страницу. Проверьте подключение и повторите.")
                 .setNegativeButton("Закрыть", null)
                 .setPositiveButton("Повторить", (dialog, button) -> view.loadUrl(url))
                 .create();
@@ -163,9 +164,12 @@ public final class WebShellActivity extends Activity {
             String scheme = r.getUrl().getScheme();
             if ("https".equalsIgnoreCase(scheme)) {
               if (!snapshot) return null;
-              WebResourceResponse saved = same(parse(r.getUrl().toString()))
-                  ? offline.intercept(r) : null;
-              return saved == null ? OfflineAssets.missing() : saved;
+              if (!same(parse(r.getUrl().toString()))) return OfflineAssets.missing();
+              WebResourceResponse saved = offline.intercept(r);
+              if (saved != null) return saved;
+              // Let WebView perform the actual request, including POST body, TLS and CORS.
+              // Never replay a local GET for a write, an authenticated GET or a range request.
+              return hybrid ? null : OfflineAssets.missing();
             }
             return new WebResourceResponse(
                 "text/plain",
